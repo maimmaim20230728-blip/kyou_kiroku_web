@@ -9,7 +9,7 @@
      変えたら README の「シェルの変更点」に書く */
 (function(){
 
-var VER = '0.4.12';              // 🔴 更新のたびに上げる(build.gradle の versionName / sw.js の CACHE と一緒に)
+var VER = '0.4.13';              // 🔴 更新のたびに上げる(build.gradle の versionName / sw.js の CACHE と一緒に)
 var APP_KEY = 'kyou_kiroku';        // バックアップの識別(別アプリのファイルを読まない)
 var LS = 'kiroku.';
 var LS_PREF = LS + 'pref.v1';
@@ -87,7 +87,9 @@ function applyI18n(){
   fitTitle();
   drawLastExport();
   reRendering = true;
+  var kept = keepInputs(current);
   try{ renderScreen(current); }finally{ reRendering = false; }   // 表示中の画面も訳し直す(set はアプリ固有の行だけ)
+  putInputs(current, kept);                       // まだ「足す」「のこす」を押していない字は残す
   var gov = document.querySelector && document.querySelector('.guide-ov');
   if(gov && gov._draw) gov._draw();               // はじめての つかいかた も訳し直す
   applyBarSpace();
@@ -265,20 +267,31 @@ function todayKey(){
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
 var shownDay = todayKey();   // いちばん最近 画面を描いた日
+/* 描き直しの前後で、打ちかけの1行の欄を持ちこす(日が変わったとき・言語などを変えたとき) */
+function keepInputs(id){
+  var scr = $('scr-' + id), keep = [];
+  if(DATED_SCREENS.indexOf(id) < 0) return keep;
+  try{
+    var ins = scr && scr.querySelectorAll ? scr.querySelectorAll('input') : [];
+    for(var i = 0; i < ins.length; i++){
+      var tp = String(ins[i].type || 'text').toLowerCase();
+      if(ins[i].id && ins[i].value && (tp === 'text' || tp === '')) keep.push({ id:ins[i].id, value:ins[i].value });
+    }
+  }catch(_){}
+  return keep;
+}
+function putInputs(id, keep){
+  var scr = $('scr-' + id);
+  (keep || []).forEach(function(k){
+    try{ var e = scr.querySelector('#' + k.id); if(e && !e.value) e.value = k.value; }catch(_){}
+  });
+}
 function newDay(){
-  var id = current, scr = $('scr-' + id), keep = [];
+  var id = current;
   if(DATED_SCREENS.indexOf(id) >= 0){
-    try{
-      var ins = scr && scr.querySelectorAll ? scr.querySelectorAll('input') : [];
-      for(var i = 0; i < ins.length; i++){
-        var tp = String(ins[i].type || 'text').toLowerCase();
-        if(ins[i].id && ins[i].value && (tp === 'text' || tp === '')) keep.push({ id:ins[i].id, value:ins[i].value });
-      }
-    }catch(_){}
+    var keep = keepInputs(id);
     renderScreen(id);   // shownDay もここで今日になる
-    keep.forEach(function(k){
-      try{ var e = scr.querySelector('#' + k.id); if(e && !e.value) e.value = k.value; }catch(_){}
-    });
+    putInputs(id, keep);
     toast(T('common.newDay'));
   } else {
     shownDay = todayKey();   // せってい: 描き直さない(次に画面を開いたとき今日で描かれる)
