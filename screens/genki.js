@@ -74,6 +74,27 @@
     plans.forEach(function(p){ ul.appendChild(api.el('li', 'prev-item', p.t)); });
     box.appendChild(ul);
     c.appendChild(box);
+    return box;
+  }
+
+  /* 前に入れた予定から 6つまで(2026-12-23): 2回以上 使った物を多い順に3つまで、残りは最近の物。
+     いま書いている日(skip)の分は数えない=足しても並びは動かない */
+  var OFTEN_MAX = 6;
+  function oftenPlans(all, skip){
+    var map = {}, items = [], seq = 0;
+    Object.keys(all).sort().forEach(function(day){
+      if(day === skip) return;
+      all[day].forEach(function(p){
+        var t = p.t.trim();
+        if(!t) return;
+        var key = '=' + t;
+        if(!map[key]){ map[key] = { t:t, n:0, seq:0 }; items.push(map[key]); }
+        map[key].n++; map[key].seq = ++seq;
+      });
+    });
+    var top = items.filter(function(x){ return x.n >= 2; }).sort(function(a, b){ return (b.n - a.n) || (b.seq - a.seq); }).slice(0, 3);
+    var rest = items.filter(function(x){ return top.indexOf(x) < 0; }).sort(function(a, b){ return b.seq - a.seq; });
+    return top.concat(rest).slice(0, OFTEN_MAX).map(function(x){ return x.t; });
   }
 
   window.SCREENS.register('genki', {
@@ -82,26 +103,39 @@
       var T = api.T;
       var today = api.today();   // 記録の日付(app.js と同じ決め方・せっていの よなかの扱いも見る)
       var all = loadAll(api);
-      var plans = Array.isArray(all[today]) ? all[today] : [];
+      var bar = K.dayBar(api, today, 'genki', function(){ pickDay(); redraw(); });   // きょうの分 / きのうの分
+      var day, plans, lastAdded;   // lastAdded = 「前に入れた予定」で いま足した1件(とりけす 用)
+      function pickDay(){
+        day = bar.key();
+        plans = Array.isArray(all[day]) ? all[day] : [];
+        lastAdded = null;
+      }
+      pickDay();
 
       function persist(){
-        all[today] = plans;
+        all[day] = plans;
         if(!api.save(KEY, all)){ api.toast(T('common.storageFull')); return false; }
         return true;
       }
 
       c.appendChild(api.el('h1', 'scr-title', T('screen.genki.title')));
-      c.appendChild(api.el('p', 'hint', K.dateLabel(today, api.lang)));
-      c.appendChild(api.el('p', 'note', T('screen.genki.hint')));
+      c.appendChild(bar.el);
+      var hintP = api.el('p', 'note', T('screen.genki.hint'));
+      c.appendChild(hintP);
 
       /* 電池の絵 */
       var battWrap = api.el('div', 'batt-wrap');
-      battWrap.appendChild(api.el('div', 'batt-label', T('screen.genki.battLabel')));
+      var battLabel = api.el('div', 'batt-label');
+      battWrap.appendChild(battLabel);
       var batt = api.el('div', 'batt');
       batt.setAttribute('id', 'genki-batt');
       battWrap.appendChild(batt);
       c.appendChild(battWrap);
-      function drawBatt(){ fillBatt(api, batt, plans); }
+      function drawBatt(){
+        var key = bar.isY() ? 'screen.genki.prevBatt' : 'screen.genki.battLabel';
+        battLabel.textContent = T(key);
+        fillBatt(api, batt, plans, key);
+      }
 
       /* 予定を足す */
       var addRow = api.el('div', 'row add-row');
@@ -119,8 +153,9 @@
         plans.push({ t:t, f:[0,0,0] });
         if(!persist()){ plans.pop(); return; }
         inp.value = '';
+        lastAdded = null;
         if(api.markSaved) api.markSaved();   // 足せた=戻るボタンで「まだ保存していません」を出さない(2026-09-29)
-        drawList(); drawBatt();
+        drawList(); drawBatt(); drawOften();
       }
       api.Tap.bind(addBtn, addPlan);
       K.onEnter(inp, addPlan);   // 完了キーでも足せる(変換の確定では足さない)
@@ -128,6 +163,57 @@
       inp.addEventListener('input', function(){ if(!String(inp.value || '').trim() && api.markSaved) api.markSaved(); });
       addRow.appendChild(inp); addRow.appendChild(addBtn);
       c.appendChild(addRow);
+
+      /* 前に入れた予定を1回で足す。もう入っている物は ✓(もう一度押しても増えない・並びも動かない) */
+      var often = api.el('div', 'often');
+      often.setAttribute('id', 'genki-often');
+      c.appendChild(often);
+      function drawOften(){
+        often.textContent = '';
+        var names = oftenPlans(all, day);
+        if(!names.length) return;
+        often.appendChild(api.el('p', 'hint', T('screen.genki.often')));
+        var chips = api.el('div', 'chips');
+        names.forEach(function(name){
+          var has = plans.some(function(p){ return p.t.trim() === name; });
+          var chip = api.el('button', 'chip' + (has ? ' on' : ''), (has ? '✓ ' : '') + name);
+          chip.setAttribute('type', 'button');
+          chip.setAttribute('aria-pressed', has ? 'true' : 'false');
+          api.Tap.bind(chip, function(){
+            if(api.dayGuard(today)) return;
+            if(plans.some(function(p){ return p.t.trim() === name; })){ api.toast(T('screen.genki.already')); return; }
+            var rec = { t:name, f:[0,0,0] };
+            plans.push(rec);
+            if(!persist()){ plans.pop(); return; }
+            lastAdded = rec;
+            drawList(); drawBatt(); drawOften();
+          });
+          chips.appendChild(chip);
+        });
+        often.appendChild(chips);
+        /* まちがえたら すぐ とりけせる(いま足した1件だけ) */
+        if(lastAdded && plans.indexOf(lastAdded) >= 0){
+          var undo = api.el('div', 'often-undo');
+          var msg = api.el('span', 'grow', K.fill(T('screen.genki.added'), { t: lastAdded.t }));
+          msg.setAttribute('role', 'status');
+          undo.appendChild(msg);
+          var ub = api.el('button', 'btn small', T('screen.genki.undo'));
+          ub.setAttribute('type', 'button');
+          ub.setAttribute('id', 'genki-undo');
+          api.Tap.bind(ub, function(){
+            if(api.dayGuard(today)) return;
+            var i = plans.indexOf(lastAdded);
+            if(i < 0) return;
+            var rec = lastAdded;
+            plans.splice(i, 1);
+            if(!persist()){ plans.splice(i, 0, rec); return; }
+            lastAdded = null;
+            drawList(); drawBatt(); drawOften();
+          });
+          undo.appendChild(ub);
+          often.appendChild(undo);
+        }
+      }
 
       /* 予定の一覧(それぞれに3段階×3) */
       var list = api.el('div', 'plan-list');
@@ -149,7 +235,7 @@
             if(i < 0) return;
             plans.splice(i, 1);
             if(!persist()){ plans.splice(i, 0, p); return; }   // 保存できなければ消さない(「けしました」も出さない)
-            drawList(); drawBatt();
+            drawList(); drawBatt(); drawOften();
             api.toast(T('common.deleted'));
           });
           head.appendChild(del);
@@ -166,6 +252,7 @@
                 p.f[fi] = i;
                 if(!persist()){ p.f[fi] = old; return; }   // 保存できなければ選んだ印も動かさない
                 draw(); drawBatt();
+                if(p === lastAdded){ lastAdded = null; drawOften(); }   // 中身を選んだあとは「とりけす」を出さない
               });
               f.appendChild(row);
             }
@@ -175,8 +262,14 @@
           list.appendChild(card);
         });
       }
-      drawList();
-      drawBatt();
+      var prevNode = null;   // 画面のいちばん下の「きのうの よてい」
+      /* 日を切りかえた/はじめに描く */
+      function redraw(){
+        hintP.classList.toggle('hidden', bar.isY());   // 説明は「きょうの よてい」の文なので、きのうを書いている間は出さない
+        drawList(); drawBatt(); drawOften();
+        if(prevNode){ c.removeChild(prevNode); prevNode = null; }
+        if(!bar.isY()) prevNode = drawPrev(c, api, K, all, today) || null;   // きのうを書いているときは 読むだけの「きのうの よてい」は出さない
+      }
 
       /* 手順を開く(判定はしない・リンクだけ。ホームの相談先リンクと同じ <a target=_blank rel=noopener>) */
       c.appendChild(api.el('p', 'hint', T('screen.genki.stepsHint')));
@@ -187,7 +280,7 @@
       st.setAttribute('rel', 'noopener');
       c.appendChild(st);
 
-      drawPrev(c, api, K, all, today);
+      redraw();
     }
   });
 })();

@@ -79,5 +79,46 @@
     });
   }
 
-  window.KIROKU_KINDS = { list: KINDS, isOn: isOn, setOn: setOn, applyNav: applyNav, dateKey: dateKey, isDateKey: isDateKey, onEnter: onEnter, dateLabel: dateLabel, fill: fill, chipRow: chipRow, armDelete: armDelete, DEL_WAIT: DEL_WAIT };
+  /* 'YYYY-MM-DD' の前の日 */
+  function prevKey(key){
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || '');
+    return m ? dateKey(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1)) : '';
+  }
+
+  /* いま どちらの日の分を書いているか(きょう / きのう)を大きく出す帯と、切りかえのボタン(できたこと・のこり元気)。
+     画面を開き直す・日が変わる と きょうに戻る(言語を変えた描き直し api.rerender のときだけ引き継ぐ)。
+     today=この描き直しの「きょう」/ id=画面 / onChange=切りかえたあとの描き直し */
+  var yMode = {};
+  function dayBar(api, today, id, onChange){
+    var yesterday = prevKey(today);
+    var isY = !!(api.rerender && yMode[id] === today);
+    var box = api.el('div', 'card day-bar');
+    box.setAttribute('id', id + '-daybar');
+    var head = api.el('div', 'day-head');
+    head.setAttribute('role', 'status');
+    var now = api.el('p', 'day-now');
+    var date = api.el('p', 'day-date');
+    head.appendChild(now); head.appendChild(date);
+    var b = api.el('button', 'btn wide');
+    b.setAttribute('type', 'button');
+    b.setAttribute('id', id + '-day');
+    box.appendChild(head); box.appendChild(b);
+    function draw(){
+      yMode[id] = isY ? today : '';
+      now.textContent = api.T(isY ? 'screen.day.yesterday' : 'screen.day.today');
+      date.textContent = dateLabel(isY ? yesterday : today, api.lang);
+      b.textContent = api.T(isY ? 'screen.day.back' : 'screen.day.addYesterday');
+      box.classList.toggle('yesterday', isY);
+    }
+    api.Tap.bind(b, function(){
+      if(api.dayGuard(today)) return;   // 日をまたいでいたら切りかえず、今日の日付で描き直す
+      isY = !isY;
+      draw();
+      onChange();
+    });
+    draw();
+    return { el: box, isY: function(){ return isY; }, key: function(){ return isY ? yesterday : today; } };
+  }
+
+  window.KIROKU_KINDS = { dayBar: dayBar, prevKey: prevKey, list: KINDS, isOn: isOn, setOn: setOn, applyNav: applyNav, dateKey: dateKey, isDateKey: isDateKey, onEnter: onEnter, dateLabel: dateLabel, fill: fill, chipRow: chipRow, armDelete: armDelete, DEL_WAIT: DEL_WAIT };
 })();

@@ -124,6 +124,8 @@ body[data-theme="dark"] .btn.danger{ border-color:#ef9a9a; color:#ef9a9a; }
   display:flex; align-items:center; gap:10px;
 }
 .list li .grow{ flex:1; min-width:0; overflow-wrap:anywhere; }
+#kyori-hist li{ flex-wrap:wrap; }
+#kyori-hist li .grow{ flex:1 1 auto; overflow-wrap:normal; }
 .chips{ display:flex; flex-wrap:wrap; gap:8px; }
 .chip{
   min-height:44px; padding:6px 14px; border-radius:999px;
@@ -312,6 +314,19 @@ header#hd{ background:var(--brand-ink); }
 .tag, .care-link, .credit a{ color:var(--brand-ink); }
 /* 入力欄の見本の文字(placeholder): 端末まかせの灰色は しろ 4.4:1・くろ 3.2:1 だったので、ヒントと同じ色にする */
 input::placeholder, textarea::placeholder{ color:var(--sub); opacity:1; }
+
+/* できたこと・のこり元気: きょうの分 / きのうの分(色だけでなく字と枠の形で分かる) */
+.day-bar{ margin:8px 0 12px; }
+.day-now{ font-size:1.5em; font-weight:800; margin:0; line-height:1.35; }
+.day-date{ margin:0 0 8px; font-weight:700; }
+.day-bar.yesterday{ border-width:4px; border-style:dashed; border-color:var(--brand); }
+.day-bar .btn{ min-height:48px; white-space:normal; }
+/* のこり元気: 前に入れた予定 */
+.often{ margin:0 0 12px; }
+.often .chip{ max-width:100%; overflow-wrap:anywhere; }
+.often-undo{ display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.often-undo .grow{ overflow-wrap:anywhere; min-width:0; }
+.month-sel{ width:100%; border:2px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); padding:4px 8px; }
 
 /* はじめての つかいかた(app.js openGuide・2026-09-30)。🔴この節はファイルの最後に置く(patch_guide.js がここから最後までを写す)。
    ほかの重ねた画面より上・確かめの窓より下。ボタンは下に固定した帯(地の色つき=長いページでも本文が透けない) */

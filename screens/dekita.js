@@ -25,7 +25,9 @@
       function persist(){ if(!api.save(KEY, items)){ api.toast(T('common.storageFull')); return false; } return true; }
 
       c.appendChild(api.el('h1', 'scr-title', T('screen.dekita.title')));
-      c.appendChild(api.el('p', 'hint', K.dateLabel(today, api.lang)));
+      /* きょうの分 / きのうの分(寝てしまった日も残せる) */
+      var bar = K.dayBar(api, today, 'dekita', function(){ inp.placeholder = T(bar.isY() ? 'screen.dekita.addPhY' : 'screen.dekita.addPh'); });
+      c.appendChild(bar.el);
       c.appendChild(api.el('p', 'note', T('screen.dekita.hint')));
 
       /* 1行入力 */
@@ -33,7 +35,7 @@
       var inp = api.el('input');
       inp.setAttribute('type', 'text');
       inp.setAttribute('id', 'dekita-input');
-      inp.placeholder = T('screen.dekita.addPh');
+      inp.placeholder = T(bar.isY() ? 'screen.dekita.addPhY' : 'screen.dekita.addPh');
       var addBtn = api.el('button', 'btn primary', T('screen.dekita.add'));
       addBtn.setAttribute('type', 'button');
       addBtn.setAttribute('id', 'dekita-add');
@@ -41,7 +43,7 @@
         var t = String(inp.value || '').trim();
         if(!t) return;
         if(api.dayGuard(today)) return;   // 日をまたいでいたらのこさず、今日の日付で描き直す(入れた文字は欄に残る・2026-10-30)
-        var it = { id: Date.now(), d: today, t: t };
+        var it = { id: Date.now(), d: bar.key(), t: t };
         items.push(it);
         if(!persist()){ items.pop(); return; }
         inp.value = '';

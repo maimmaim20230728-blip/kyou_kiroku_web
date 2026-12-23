@@ -18,6 +18,8 @@
   var HOME = 3;   // 「家で過ごす」の添字
   var KIND_ID = ['late', 'today', 'days', 'long'];
   var keep = null;   // 描き直しをまたいで持つ連絡文の欄の状態 { open, target, writer, kind, docs }(画面を開き直したら捨てる)
+  var histMonth = '';   // これまでの記録で選んでいる月 'YYYY-MM'(''=さいきんの30件)。画面を開き直したら '' に戻る
+  var RECENT = 30;
 
   /* 正しい形のものだけ残す(壊れたバックアップを読んでも画面が落ちないように)。日付キーで値が 0〜3 のものだけ */
   function loadAll(api){
@@ -56,6 +58,8 @@
     }
     if(o.docs === 1 && tpl.docs) lines.push(tpl.docs);   // 書類の一言(入れると選んだときだけ・末尾のあいさつの前)
     lines.push(tpl.close);
+    var always = String(o.always || '').trim();   // いつも付ける自分の一言(空なら付けない)
+    if(always) lines.push(always);
     return lines.join('\n');
   }
 
@@ -120,6 +124,11 @@
     api.toast(T('screen.kyori.shareNone'));
   }
 
+  /* 'YYYY-MM' → 見せる形(dateLabel と同じ並び) */
+  function monthLabel(m, lang){
+    return lang === 'ja' ? m.slice(0, 4) + '年' + Number(m.slice(5)) + '月' : m;
+  }
+
   window.SCREENS.register('kyori', {
     render: function(c, api){
       var K = window.KIROKU_KINDS;   // 読み込み順に依らないよう描くときに参照
@@ -165,11 +174,18 @@
         b.appendChild(api.el('span', 'lbl', lb));
         api.Tap.bind(b, function(){
           if(api.dayGuard(today)) return;   // 日をまたいでいたら保存せず、今日の日付で描き直す(前の日の記録を上書きしない・2026-10-30)
+          var old = all[today];
           all[today] = i;
-          if(!api.save(KEY, all)){ api.toast(T('common.storageFull')); delete all[today]; return; }
+          if(!api.save(KEY, all)){   // 保存できなければ、画面の中の記録も前のまま(下の一覧から今日が消えないように)
+            api.toast(T('common.storageFull'));
+            if(old === undefined) delete all[today]; else all[today] = old;
+            return;
+          }
           var btns = grid.querySelectorAll('.kyori-opt');
           for(var k = 0; k < btns.length; k++){ btns[k].classList.toggle('on', k === i); btns[k].setAttribute('aria-pressed', k === i ? 'true' : 'false'); }
           drawState();
+          if(histMonth && histMonth !== today.slice(0, 7)) histMonth = '';   // 前の月を見ていたら「さいきん」に戻して、いま押した記録を見せる
+          drawHistory();
           if(i === HOME){ openLetter(); scrollToLetter(); }
           api.toast(T('common.saved'));
         });
@@ -205,7 +221,8 @@
           writer: api.getExtra('writer', 0) === 1 ? 1 : 0,
           kind: 1,
           docs: 0,
-          name: String(api.getExtra('name', '') || '')
+          name: String(api.getExtra('name', '') || ''),
+          always: String(api.getExtra('always', '') || '')
         };
         if(restore){
           if(restore.target === 0 || restore.target === 1) o.target = restore.target;
@@ -259,6 +276,21 @@
         nf.appendChild(ni);
         letterBox.appendChild(nf);
 
+        /* いつも付ける一言(名前と同じく 入れるたびに保存・空にすれば付かない) */
+        var af = api.el('div', 'field');
+        af.setAttribute('data-nodirty', '');
+        var al = api.el('label', null, T('screen.kyori.always'));
+        al.setAttribute('for', 'kyori-always');
+        af.appendChild(al);
+        var ai = api.el('input');
+        ai.setAttribute('type', 'text');
+        ai.setAttribute('id', 'kyori-always');
+        ai.placeholder = T('screen.kyori.alwaysPh');
+        ai.value = o.always;
+        ai.addEventListener('input', function(){ o.always = ai.value; api.setExtra('always', ai.value); refresh(); });
+        af.appendChild(ai);
+        letterBox.appendChild(af);
+
         var rf = api.el('div', 'field');
         var rl = api.el('label', null, T('screen.kyori.result'));
         rl.setAttribute('for', 'kyori-letter-out');
@@ -289,18 +321,54 @@
       }
       if(all[today] === HOME || restore) openLetter();
 
-      /* これまでの記録(日付ごと・数えない) */
+      /* これまでの記録(日付ごと・数えない)。4択を押したら すぐ描き直す */
       c.appendChild(api.el('h2', 'sec-h', T('screen.kyori.histTitle')));
-      var keys = Object.keys(all).sort().reverse();
-      if(!keys.length){ c.appendChild(api.el('p', 'empty', T('screen.kyori.histEmpty'))); return; }
-      var ul = api.el('ul', 'list');
-      keys.slice(0, 30).forEach(function(k){
-        var li = api.el('li');
-        li.appendChild(api.el('span', 'grow', K.dateLabel(k, api.lang)));
-        li.appendChild(api.el('span', 'tag', opts[all[k]] || ''));
-        ul.appendChild(li);
-      });
-      c.appendChild(ul);
+      var histBox = api.el('div');
+      c.appendChild(histBox);
+      if(!api.rerender) histMonth = '';
+      drawHistory();
+
+      function drawHistory(){
+        histBox.textContent = '';
+        var keys = Object.keys(all).sort().reverse();
+        if(!keys.length){ histBox.appendChild(api.el('p', 'empty', T('screen.kyori.histEmpty'))); return; }
+        var months = [];
+        keys.forEach(function(k){ var m = k.slice(0, 7); if(months.indexOf(m) < 0) months.push(m); });
+        if(months.indexOf(histMonth) < 0) histMonth = '';
+        var ul = api.el('ul', 'list');
+        ul.setAttribute('id', 'kyori-hist');
+        function drawList(){
+          ul.textContent = '';
+          var show = histMonth ? keys.filter(function(k){ return k.slice(0, 7) === histMonth; }) : keys.slice(0, RECENT);
+          show.forEach(function(k){
+            var li = api.el('li');
+            li.appendChild(api.el('span', 'grow', K.dateLabel(k, api.lang)));
+            li.appendChild(api.el('span', 'tag', opts[all[k]] || ''));
+            ul.appendChild(li);
+          });
+        }
+        /* 月をまたいで記録があるとき(か30件より多いとき)だけ、月を選べるようにする */
+        if(months.length > 1 || keys.length > RECENT){
+          var mf = api.el('div', 'field');
+          var ml = api.el('label', null, T('screen.kyori.monthLabel'));
+          ml.setAttribute('for', 'kyori-month');
+          mf.appendChild(ml);
+          var sel = api.el('select', 'month-sel');
+          sel.setAttribute('id', 'kyori-month');
+          [''].concat(months).forEach(function(m){
+            var o = api.el('option', null, m ? monthLabel(m, api.lang) : T('screen.kyori.monthRecent'));
+            o.setAttribute('value', m);
+            o.value = m;
+            sel.appendChild(o);
+          });
+          sel.value = histMonth;
+          sel.addEventListener('change', function(){ histMonth = sel.value; drawList(); });
+          mf.appendChild(sel);
+          histBox.appendChild(mf);
+        }
+        drawList();
+        histBox.appendChild(ul);
+      }
     }
   });
 })();
